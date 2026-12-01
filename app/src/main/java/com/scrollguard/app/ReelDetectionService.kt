@@ -34,6 +34,7 @@ class ReelDetectionService : AccessibilityService() {
         private const val YOUTUBE_SCROLL_THRESHOLD = 150
         private const val TRACKING_GRACE_PERIOD_MS = 1200L
         private const val CONTENT_EVENT_DEBOUNCE_MS = 150L
+        private const val RESTRICTION_RETRY_INTERVAL_MS = 600L
     }
 
     private var lastDetectedState: String? = null
@@ -71,7 +72,36 @@ class ReelDetectionService : AccessibilityService() {
         bubbleHandler.removeCallbacks(bubbleHideRunnable)
     }
 
+    private fun scheduleRestrictionRetry() {
+        if (restrictionRetryScheduled) return
+        restrictionRetryScheduled = true
+        bubbleHandler.postDelayed(restrictionRetryRunnable, RESTRICTION_RETRY_INTERVAL_MS)
+    }
+
+    private fun cancelRestrictionRetry() {
+        bubbleHandler.removeCallbacks(restrictionRetryRunnable)
+        restrictionRetryScheduled = false
+    }
+
     private var restrictionTriggered = false
+    private var restrictionRetryScheduled = false
+    private val restrictionRetryRunnable = object : Runnable {
+        override fun run() {
+            restrictionRetryScheduled = false
+            when (isRestrictedShortFormViewerVisible()) {
+                true -> {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    restrictionRetryScheduled = true
+                    bubbleHandler.postDelayed(this, RESTRICTION_RETRY_INTERVAL_MS)
+                }
+                false -> restrictionTriggered = false
+                null -> {
+                    restrictionRetryScheduled = true
+                    bubbleHandler.postDelayed(this, RESTRICTION_RETRY_INTERVAL_MS)
+                }
+            }
+        }
+    }
     private var lastVideoSnapshot: String? = null
 
     // YouTube identity confirmation (diagnostic-only first stage).
@@ -980,6 +1010,29 @@ class ReelDetectionService : AccessibilityService() {
         resetYouTubeGestureTracking()
         resetYouTubeIdentityTracking(clearBaseline = true)
         performGlobalAction(GLOBAL_ACTION_BACK)
+        scheduleRestrictionRetry()
+    }
+
+    private fun isRestrictedShortFormViewerVisible(): Boolean? {
+        val commitment = CommitmentStorage.getActive(this) ?: return false
+        val quotaReached = DailyCounterStorage.getCount(this) >= commitment.dailyLimit
+        if (!quotaReached && !isOutsideAllowedHours()) return false
+
+        val root = rootInActiveWindow ?: return null
+        return try {
+            when (root.packageName?.toString()) {
+                INSTAGRAM_PACKAGE ->
+                    hasVisibleViewId(root, "com.instagram.android:id/clips_viewer_view_pager") ||
+                            detectInstagram(root) == "INSTAGRAM_REELS"
+                YOUTUBE_PACKAGE -> detectYouTube(root) == "YOUTUBE_SHORTS"
+                else -> false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Restriction retry detection error", e)
+            null
+        } finally {
+            root.recycle()
+        }
     }
 
     // ---------------------------------------------------------
@@ -1016,6 +1069,8 @@ class ReelDetectionService : AccessibilityService() {
             hideCounterBubble()
 
             bubbleHandler.removeCallbacks(trackingGraceRunnable)
+            cancelRestrictionRetry()
+            restrictionTriggered = false
             resetYouTubeGestureTracking()
             resetYouTubeIdentityTracking(clearBaseline = true)
 
@@ -1106,8 +1161,10 @@ class ReelDetectionService : AccessibilityService() {
                     performGlobalAction(GLOBAL_ACTION_BACK)
                 }
 
+                scheduleRestrictionRetry()
                 return
             } else {
+                cancelRestrictionRetry()
                 restrictionTriggered = false
             }
 
@@ -1176,6 +1233,8 @@ class ReelDetectionService : AccessibilityService() {
         lastInstagramReelIndex = null
 
         bubbleHandler.removeCallbacks(trackingGraceRunnable)
+        cancelRestrictionRetry()
+        restrictionTriggered = false
         resetYouTubeGestureTracking()
         resetYouTubeIdentityTracking(clearBaseline = true)
 
