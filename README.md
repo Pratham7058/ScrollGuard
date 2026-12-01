@@ -1,4 +1,4 @@
-# ScrollGuard
+# ScrollGuard for Instagram Reels and YT Shorts
 
 ScrollGuard is an Android app for setting a daily limit on short-form videos and choosing the hours when they can be viewed. It tracks Instagram Reels and YouTube Shorts, displays a floating counter while you browse, and leaves the short-form viewer when a restriction is reached.
 
