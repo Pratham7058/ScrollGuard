@@ -102,10 +102,9 @@ class ReelDetectionService : AccessibilityService() {
             }
         }
     }
-    private var lastVideoSnapshot: String? = null
 
     // YouTube identity confirmation (diagnostic-only first stage).
-    // Kept separate from lastVideoSnapshot, which is used by Instagram diagnostics.
+    // Holds transient YouTube identity samples while detecting Short transitions.
     private val youtubeSnapshotHandler = Handler(Looper.getMainLooper())
     private var youtubeIdentityBaseline: String? = null
     private var youtubeFirstSample: String? = null
@@ -575,7 +574,7 @@ class ReelDetectionService : AccessibilityService() {
         }
 
         if (first != second) {
-            Log.d(TAG, "YOUTUBE IDENTITY UNSTABLE | FIRST=$first | SECOND=$second")
+            Log.d(TAG, "YOUTUBE IDENTITY UNSTABLE")
             return@Runnable
         }
 
@@ -583,7 +582,7 @@ class ReelDetectionService : AccessibilityService() {
 
         if (previous == null) {
             youtubeIdentityBaseline = second
-            Log.d(TAG, "YOUTUBE IDENTITY BASELINE SET | $second")
+            Log.d(TAG, "YOUTUBE IDENTITY BASELINE SET")
             return@Runnable
         }
 
@@ -593,18 +592,12 @@ class ReelDetectionService : AccessibilityService() {
 
             updateCounterBubble()
 
-            Log.d(
-                TAG,
-                "YOUTUBE SHORT COUNTED | " +
-                        "FROM=$previous | " +
-                        "TO=$second | " +
-                        "TOTAL=$total"
-            )
+            Log.d(TAG, "YOUTUBE SHORT COUNTED | TOTAL=$total")
             enforceDailyQuotaAfterCount()
         } else {
             Log.d(
                 TAG,
-                "YOUTUBE DUPLICATE IDENTITY IGNORED | IDENTITY=$second"
+                "YOUTUBE DUPLICATE IDENTITY IGNORED"
             )
         }
 
@@ -841,153 +834,6 @@ class ReelDetectionService : AccessibilityService() {
         }
     }
 
-    // ---------------------------------------------------------
-    // VIDEO SNAPSHOT DIAGNOSTICS
-    // ---------------------------------------------------------
-
-    private fun inspectVideoSnapshot(
-        root: AccessibilityNodeInfo,
-        platform: String
-    ) {
-
-        val entries = mutableListOf<String>()
-        val creators = mutableSetOf<String>()
-        val captions = mutableSetOf<String>()
-
-        fun traverse(
-            node: AccessibilityNodeInfo,
-            depth: Int
-        ) {
-
-            if (
-                depth > 18 ||
-                entries.size >= 100
-            ) return
-
-            if (node.isVisibleToUser) {
-
-                val text =
-                    node.text?.toString()?.trim().orEmpty()
-
-                val description =
-                    node.contentDescription
-                        ?.toString()
-                        ?.trim()
-                        .orEmpty()
-
-                val values = listOf(text, description)
-                    .filter { it.isNotBlank() }
-
-                values.forEach { value ->
-
-                    // Identify creator username.
-                    val creatorMatch = Regex(
-                        """@[\w.]+"""
-                    ).find(value)
-
-                    if (creatorMatch != null) {
-                        creators.add(creatorMatch.value)
-                    }
-
-                    // Collect possible video captions.
-                    if (
-                        value.length >= 30 &&
-                        !value.startsWith("Go to channel") &&
-                        !value.startsWith("Subscribe to") &&
-                        !value.startsWith("like this video") &&
-                        !value.startsWith("View ") &&
-                        !value.startsWith("Share") &&
-                        !value.startsWith("Remix") &&
-                        !value.startsWith("See more") &&
-                        !value.startsWith("Navigate") &&
-                        !value.startsWith("Add ")
-                    ) {
-                        captions.add(value)
-                    }
-                }
-
-                if (
-                    values.isNotEmpty() &&
-                    entries.size < 100
-                ) {
-
-                    entries.add(
-                        "TEXT=$text | DESC=$description"
-                    )
-                }
-            }
-
-            for (i in 0 until node.childCount) {
-
-                if (entries.size >= 100) break
-
-                val child = node.getChild(i) ?: continue
-
-                try {
-
-                    traverse(child, depth + 1)
-
-                } finally {
-
-                    child.recycle()
-                }
-            }
-        }
-
-        traverse(root, 0)
-
-        if (platform == "YOUTUBE") {
-
-            val creator =
-                creators.firstOrNull() ?: "UNKNOWN"
-
-            val caption =
-                captions.firstOrNull() ?: "UNKNOWN"
-
-            val identity = "$creator | $caption"
-
-            if (identity == lastVideoSnapshot) return
-
-            lastVideoSnapshot = identity
-
-            Log.d(
-                TAG,
-                "========== YOUTUBE VIDEO IDENTITY =========="
-            )
-
-            Log.d(TAG, "CREATOR: $creator")
-            Log.d(TAG, "CAPTION: $caption")
-
-            Log.d(
-                TAG,
-                "============================================"
-            )
-
-        } else {
-
-            // Keep existing Instagram diagnostics.
-            val snapshot = entries.joinToString("\n")
-
-            if (snapshot.isBlank()) return
-            if (snapshot == lastVideoSnapshot) return
-
-            lastVideoSnapshot = snapshot
-
-            Log.d(
-                TAG,
-                "========== INSTAGRAM VIDEO SNAPSHOT =========="
-            )
-
-            entries.forEach {
-                Log.d(TAG, it)
-            }
-
-            Log.d(
-                TAG,
-                "========== END INSTAGRAM SNAPSHOT =========="
-            )
-        }
-    }
 
     private fun isOutsideAllowedHours(): Boolean {
         val commitment = CommitmentStorage.getActive(this)
@@ -1062,7 +908,6 @@ class ReelDetectionService : AccessibilityService() {
 
             lastDetectedState = null
 
-            lastVideoSnapshot = null
 
             lastInstagramReelIndex = null
 
@@ -1197,15 +1042,7 @@ class ReelDetectionService : AccessibilityService() {
                     }
                 }
 
-                "INSTAGRAM_REELS" -> {
-                    if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-                        inspectVideoSnapshot(rootNode, "INSTAGRAM")
-                    }
-                }
-
-                else -> {
-                    lastVideoSnapshot = null
-                }
+                else -> Unit
             }
 
         } catch (e: Exception) {
@@ -1239,7 +1076,6 @@ class ReelDetectionService : AccessibilityService() {
         resetYouTubeIdentityTracking(clearBaseline = true)
 
         lastDetectedState = null
-        lastVideoSnapshot = null
         hideCounterBubble()
     }
 }

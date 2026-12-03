@@ -512,6 +512,8 @@ private fun AccessibilitySetupCard(
     enabled: Boolean,
     onEnableClick: () -> Unit
 ) {
+    var showDisclosure by remember { mutableStateOf(false) }
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -524,21 +526,55 @@ private fun AccessibilitySetupCard(
             )
             Text(
                 text = if (enabled) {
-                    "Enabled. ScrollGuard can detect supported Reels and Shorts screens."
+                    "Enabled. ScrollGuard monitors only Instagram and YouTube to detect Reels and Shorts."
                 } else {
-                    "Required for Reel and Shorts detection, counting, and blocking. On the next screen, select ScrollGuard and turn on its accessibility service."
+                    "Required to detect Reels and Shorts, count transitions, and apply your limits. Review what the service can access before enabling it."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (enabled) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.error
             )
             Button(
-                onClick = onEnableClick,
+                onClick = {
+                    if (enabled) onEnableClick() else showDisclosure = true
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (enabled) "Open Accessibility Settings" else "Enable Accessibility Service")
+                Text(if (enabled) "Open Accessibility Settings" else "Review and Enable Accessibility")
             }
         }
+    }
+
+    if (showDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showDisclosure = false },
+            title = { Text("How ScrollGuard uses accessibility access") },
+            text = {
+                Text(
+                    "ScrollGuard reads accessibility labels and visible text in Instagram and YouTube " +
+                            "to identify Reels and Shorts, count video transitions, and leave the viewer " +
+                            "when your limit or viewing hours require it. Text may be processed briefly " +
+                            "in memory to recognize a video, but screen text is not saved in app storage " +
+                            "or sent over the network. Only your commitment settings and daily count are " +
+                            "stored locally. You can cancel now or turn this service off in Android Settings."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDisclosure = false
+                        onEnableClick()
+                    }
+                ) {
+                    Text("CONTINUE TO SETTINGS")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisclosure = false }) {
+                    Text("CANCEL")
+                }
+            }
+        )
     }
 }
 

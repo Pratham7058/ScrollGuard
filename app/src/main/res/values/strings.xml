@@ -1,6 +1,4 @@
 <resources>
     <string name="app_name">ScrollGuard</string>
-    <string name="accessibility_service_description">
-    Observes supported video feed navigation locally.
-</string>
+    <string name="accessibility_service_description">Reads accessibility labels and visible text only in Instagram and YouTube to detect Reels and Shorts, count transitions, and enforce the limits you choose. It processes screen content locally, does not save screen text, and does not send it over the network. Only your commitment settings and daily count are stored locally.</string>
 </resources>
